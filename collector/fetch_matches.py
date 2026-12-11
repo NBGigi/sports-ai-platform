@@ -65,7 +65,13 @@ def parse_fixture(match):
     }
 
 leagues = [39, 40]
-seasons = range(2020, 2027)
+
+target_season = os.getenv("COLLECTOR_SEASON")
+
+if target_season:
+    seasons = [int(target_season)]
+else:
+    seasons = range(2020, 2027)
 
 parsed_matches = []
 
