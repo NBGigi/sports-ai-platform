@@ -1,10 +1,11 @@
+
 # ⚽ AI Football Intelligence Platform
 
 An end-to-end football data engineering and machine learning platform for Premier League match probabilities.
 
-The system combines historical data ingestion, PostgreSQL persistence, leakage-safe feature engineering, chronological machine learning evaluation, calibrated pre-match probabilities, Kafka-based event streaming, dynamic in-play probabilities, a REST API, and an interactive Streamlit dashboard.
+The system combines historical data ingestion, PostgreSQL persistence, leakage-safe feature engineering, chronological machine learning evaluation, calibrated pre-match probabilities, scheduled cloud batch processing, Kafka-based event streaming, dynamic in-play probabilities, a REST API, and an interactive Streamlit dashboard.
 
-The project was built primarily as a **Data Engineering and Machine Learning learning project**, with an emphasis on architecture, reproducibility, temporal correctness, system integration, and production-oriented design.
+The project was built primarily as a **Data Engineering and Machine Learning learning project**, with an emphasis on architecture, reproducibility, temporal correctness, system integration, automation, and production-oriented design.
 
 ---
 
@@ -22,9 +23,13 @@ https://sports-ai-platform.onrender.com
 
 https://sports-ai-platform.onrender.com/docs
 
-> The public deployment currently serves cloud-hosted pre-match predictions.
+### Automated Pipeline
+
+https://github.com/NBGigi/sports-ai-platform/actions
+
+> The public deployment serves cloud-hosted pre-match predictions through an automated batch data pipeline orchestrated by GitHub Actions.
 >
-> The complete Kafka-based real-time ingestion pipeline is implemented and tested end-to-end locally. It can be demonstrated using the included live replay workflow.
+> The complete Kafka-based real-time ingestion pipeline is implemented locally and has been tested end-to-end using the included live replay workflow.
 
 The API is hosted on a free Render instance, so the first request after a period of inactivity may take longer while the service starts.
 
@@ -32,7 +37,7 @@ The API is hosted on a free Render instance, so the first request after a period
 
 ## Current Version
 
-**v0.1 — MVP**
+**v0.1 — MVP with automated cloud batch processing**
 
 The current system supports:
 
@@ -51,6 +56,10 @@ The current system supports:
 - Public cloud deployment
 - Replay mode for live probability demonstrations
 - Final untouched 2026 holdout evaluation
+- Scheduled cloud batch processing with GitHub Actions
+- Automated fixture and prediction refresh
+- Version-controlled trained model artifacts
+- Secure cloud credential management
 
 ---
 
@@ -60,6 +69,7 @@ The current system supports:
 flowchart TD
 
     AF[API-Football]
+    GH[GitHub Actions Scheduler]
 
     subgraph Historical Pipeline
         HC[Historical Collector]
@@ -71,7 +81,7 @@ flowchart TD
         PS[Prediction Store]
     end
 
-    subgraph Live Pipeline
+    subgraph Live Pipeline - Local
         LP[Live Producer]
         K[Apache Kafka]
         C[DB Consumer]
@@ -84,6 +94,7 @@ flowchart TD
         UI[Streamlit Dashboard]
     end
 
+    GH --> HC
     AF --> HC
     HC --> DB
 
@@ -91,6 +102,7 @@ flowchart TD
     FE --> ELO
     ELO --> ML
     ML --> CAL
+    ELO --> CAL
     CAL --> PS
     PS --> DB
 
@@ -109,9 +121,11 @@ flowchart TD
     API --> UI
 ```
 
-The historical and live paths share PostgreSQL as the persistent source of truth.
+The historical and live paths use PostgreSQL as the persistent source of truth within their respective environments.
 
 Kafka decouples live event ingestion from downstream persistence and inference.
+
+Model selection and training are offline development activities. Scheduled cloud inference uses the existing trained v1 model without repeating model selection or training.
 
 ---
 
@@ -145,7 +159,7 @@ This keeps the presentation layer separated from the persistence layer and makes
 
 ## Public vs Local Live Infrastructure
 
-The public deployment currently serves the cloud-hosted prediction store.
+The public deployment currently serves the cloud-hosted prediction store, refreshed through scheduled GitHub Actions execution.
 
 The complete real-time event pipeline remains part of the local system:
 
@@ -167,9 +181,218 @@ FastAPI
 Streamlit
 ```
 
-The live pipeline has been tested end-to-end using both real API polling and the included replay utility.
+Real API polling has been verified locally.
+
+The complete event-processing pipeline has also been tested end-to-end using synthetic match events through the included replay utility.
 
 The streaming components can later be moved to cloud infrastructure without changing the core FastAPI prediction interface.
+
+---
+
+# Automated Cloud Data Pipeline
+
+The platform includes a scheduled batch data pipeline orchestrated by GitHub Actions.
+
+The workflow is configured to run twice daily at:
+
+```text
+05:17 UTC
+17:17 UTC
+```
+
+It also supports manual execution.
+
+```mermaid
+flowchart TD
+    GH[GitHub Actions Scheduler]
+    AF[API-Football]
+    HC[Historical Collector]
+    DB[(Neon PostgreSQL)]
+    ELO[Elo Engine]
+    ML[Trained v1 Model]
+    PS[Prediction Store]
+    API[FastAPI]
+    UI[Streamlit Dashboard]
+
+    GH --> HC
+    AF --> HC
+    HC --> DB
+    DB --> ELO
+    ELO --> ML
+    ML --> PS
+    PS --> DB
+    DB --> API
+    API --> UI
+```
+
+## Workflow Configuration
+
+The workflow is defined in:
+
+```text
+.github/workflows/refresh_predictions.yml
+```
+
+The execution environment uses:
+
+```text
+Runner: Ubuntu 24.04
+Python: 3.13.7
+Execution timeout: 20 minutes
+```
+
+The scheduled execution is configured using the following cron expression:
+
+```text
+17 5,17 * * *
+```
+
+The workflow supports two execution methods:
+
+- Scheduled execution
+- Manual execution through workflow_dispatch
+
+## Pipeline Execution Stages
+
+Each execution performs the following operations:
+
+```text
+Checkout repository
+        ↓
+Set up Python
+        ↓
+Install dependencies
+        ↓
+Refresh current-season football data
+        ↓
+Recalculate current Elo ratings
+        ↓
+Load the original trained v1 model
+        ↓
+Generate upcoming match probabilities
+        ↓
+Persist new predictions in Neon PostgreSQL
+```
+
+The data ingestion stage executes:
+
+```bash
+python -m collector.fetch_matches
+```
+
+The inference stage executes:
+
+```bash
+python -m modeling.store_upcoming_predictions
+```
+
+The automated pipeline does not retrain the model.
+
+It uses the original serialized v1 model artifact stored in the repository.
+
+## Secure Credential Management
+
+Cloud credentials are managed using GitHub Actions repository secrets.
+
+The required secrets are:
+
+```text
+API_FOOTBALL_KEY
+DATABASE_URL
+```
+
+The workflow receives these values as environment variables during execution.
+
+Credentials are not hardcoded into the workflow or committed to the repository.
+
+The collector also supports environment-based season configuration through:
+
+```text
+COLLECTOR_SEASON
+```
+
+The current automated pipeline uses:
+
+```text
+COLLECTOR_SEASON=2026
+```
+
+This allows the scheduled pipeline to refresh the relevant season without repeating the complete historical collection.
+
+## Idempotent Batch Processing
+
+Repeated execution should not create duplicate fixtures or predictions.
+
+The ingestion pipeline uses database upsert operations to update existing fixture records.
+
+Historical match statistics are collected when they are missing.
+
+Pre-match predictions are uniquely identified by:
+
+```text
+fixture_id + model_version
+```
+
+Existing predictions are preserved rather than overwritten.
+
+The workflow also uses concurrency control to prevent multiple executions of the same refresh pipeline from running simultaneously.
+
+## Cloud Execution Validation
+
+The automated batch pipeline was successfully validated through a manual GitHub Actions execution on December 11, 2026.
+
+The successful execution completed in approximately 58 seconds.
+
+The ingestion results were:
+
+| Metric | Result |
+|---|---:|
+| Premier League fixtures processed | 380 |
+| Championship fixtures processed | 552 |
+| Total fixtures processed | 932 |
+| Teams in current-season collection | 44 |
+| Finished Premier League fixtures | 140 |
+| Missing statistics requiring collection | 0 |
+| Statistics collection failures | 0 |
+
+The prediction stage returned:
+
+```text
+Inserted: 0
+Already existed: 10
+```
+
+All ten existing upcoming predictions were recognized and preserved.
+
+This validated cloud connectivity, dependency installation, data ingestion, model loading, inference, and duplicate prevention without requiring the local development machine.
+
+The execution did not require new statistics or prediction records to be inserted. Automated insertion of new records and the first scheduled execution remained to be verified at the time of this validation.
+
+## Key Engineering Capabilities
+
+- Scheduled and manually triggered batch execution
+- Environment-based configuration
+- Incremental historical statistics ingestion
+- Idempotent database writes
+- Secure credential management using GitHub Secrets
+- Version-controlled trained model artifacts
+- Reproducible ML inference
+- Immutable pre-match prediction storage
+- Workflow concurrency control
+- Dependency caching
+- Execution logs and failure visibility
+- Independent cloud execution without a local machine
+
+## Operational Limitations
+
+- Scheduled execution is subject to GitHub Actions availability and may be delayed.
+- Public repository schedules may be disabled after extended repository inactivity.
+- The current ingestion and inference configuration targets the 2026 season.
+- The API-Football subscription must support current-season data.
+- Statistics collection failures may be reported in logs without failing the entire workflow.
+- Predictions remain immutable after their initial creation and may therefore precede the completion of earlier fixtures.
+- Scheduled batch processing does not replace continuous Kafka-based live ingestion.
+- The real-time streaming infrastructure remains local.
 
 ---
 
@@ -201,6 +424,16 @@ Chronological ML evaluation
 
 Rolling features are shifted before calculation so that information from the current fixture can never leak into its own prediction.
 
+The collector supports both full historical ingestion and targeted current-season ingestion.
+
+Without a season override, the current default collection range is 2020–2026.
+
+With the COLLECTOR_SEASON environment variable, the collector can refresh a specific season.
+
+Existing match statistics are checked before additional statistics requests are issued.
+
+This reduces redundant API requests and supports incremental data ingestion.
+
 ---
 
 # Elo Rating System
@@ -226,6 +459,8 @@ Premier League / Championship gap: 250 Elo points
 ```
 
 The Elo implementation is chronological and leakage-safe.
+
+Current Elo ratings are recalculated during the scheduled inference pipeline using the available completed match history.
 
 ---
 
@@ -297,6 +532,32 @@ P(Away win)
 These probabilities always form a complete match outcome distribution.
 
 Bookmaker odds and API-Football prediction products are **not** used as model inputs.
+
+## Serialized Model Artifact
+
+The original trained model includes:
+
+```text
+CalibratedClassifierCV
+    └── FrozenEstimator
+          └── Pipeline
+                ├── StandardScaler
+                └── LogisticRegression
+```
+
+The trained model and its metadata are stored in:
+
+```text
+model_artifacts/
+├── football_model_v1.joblib
+└── football_model_v1_metadata.json
+```
+
+The original artifacts are version-controlled to support reproducible inference.
+
+The automated cloud pipeline loads this existing model instead of training a new model during each execution.
+
+This separates model training from operational inference.
 
 ---
 
@@ -415,7 +676,17 @@ The primary key is:
 
 Predictions are immutable for a given model version.
 
-This prevents live processing from accidentally recalculating or modifying the original pre-match probability baseline.
+The database insertion logic uses conflict handling to avoid duplicate prediction records.
+
+```sql
+ON CONFLICT (fixture_id, model_version) DO NOTHING
+```
+
+This prevents scheduled batch processing or live processing from accidentally recalculating or modifying the original pre-match probability baseline.
+
+The scheduled pipeline selects the ten nearest upcoming Premier League fixtures for prediction.
+
+As fixtures take place, subsequent executions can generate predictions for additional upcoming matches.
 
 ---
 
@@ -454,6 +725,8 @@ LIVE_POLL_INTERVAL_SECONDS
 ```
 
 with a default of 60 seconds.
+
+This streaming pipeline is independent of the scheduled cloud batch pipeline.
 
 ---
 
@@ -619,7 +892,7 @@ PostgreSQL
 
 https://sports-ai-platform-lrlt8thjdlf2q4cwnqnbdy.streamlit.app/
 
-The dashboard displays:
+The dashboard supports:
 
 - Upcoming fixtures
 - Frozen pre-match probabilities
@@ -640,7 +913,9 @@ The upcoming section refreshes every:
 30 seconds
 ```
 
-The public deployment currently uses the cloud prediction store.
+The public deployment uses the cloud prediction store, with scheduled batch updates provided by GitHub Actions.
+
+Dashboard refresh intervals control how often the UI requests existing backend data. They do not represent the frequency of data ingestion from API-Football.
 
 The complete Kafka-driven live flow is available in the local environment.
 
@@ -691,6 +966,31 @@ This makes the replay an end-to-end architecture demonstration rather than a UI 
 
 After the demonstration, the replay utility cleans up its temporary live state and restores the original fixture data.
 
+## Replay Validation
+
+The local streaming pipeline was revalidated on December 11, 2026, using a synthetic Fulham vs Brentford match sequence.
+
+The resulting in-play probabilities were approximately:
+
+| Minute | Score | Home | Draw | Away |
+|---:|---|---:|---:|---:|
+| 1 | 0-0 | 34.8% | 29.4% | 35.7% |
+| 20 | 0-0 | 32.6% | 34.0% | 33.4% |
+| 30 | 1-0 | 68.3% | 22.1% | 9.6% |
+| 55 | 1-0 | 75.2% | 20.0% | 4.8% |
+| 70 | 1-1 | 17.2% | 65.2% | 17.6% |
+| 82 | 2-1 | 91.5% | 8.1% | 0.4% |
+
+All six synthetic events were processed through Kafka and persisted by the PostgreSQL consumer.
+
+The live FastAPI endpoint returned the calculated probabilities successfully.
+
+After replay cleanup, the original upcoming predictions were restored and no active replay fixture remained.
+
+These results demonstrate the behavior of the in-play probability engine under synthetic match states. They are not observed real-match outcomes or evidence of live prediction accuracy.
+
+The replay utility should be used only against a local or dedicated testing database, not the public production database.
+
 ---
 
 # Technology Stack
@@ -704,6 +1004,7 @@ After the demonstration, the replay utility cleans up its temporary live state a
 | ML | scikit-learn |
 | Additional ML experiments | XGBoost |
 | Statistical modeling | SciPy |
+| Model serialization | Joblib |
 | Streaming | Apache Kafka |
 | Kafka client | confluent-kafka |
 | Containerization | Docker / Docker Compose |
@@ -713,6 +1014,9 @@ After the demonstration, the replay utility cleans up its temporary live state a
 | Cloud PostgreSQL | Neon |
 | API hosting | Render |
 | Dashboard hosting | Streamlit Community Cloud |
+| Batch orchestration | GitHub Actions |
+| Scheduling | Cron |
+| Credential management | GitHub Secrets |
 | Source control | Git / GitHub |
 
 ---
@@ -721,6 +1025,10 @@ After the demonstration, the replay utility cleans up its temporary live state a
 
 ```text
 sports-ai-platform/
+│
+├── .github/
+│   └── workflows/
+│       └── refresh_predictions.yml
 │
 ├── api/
 │   └── main.py
@@ -740,6 +1048,10 @@ sports-ai-platform/
 │   ├── elo.py
 │   └── rolling_feature.py
 │
+├── model_artifacts/
+│   ├── football_model_v1.joblib
+│   └── football_model_v1_metadata.json
+│
 ├── modeling/
 │   ├── dataset_split.py
 │   ├── final_elo_model.py
@@ -758,6 +1070,7 @@ sports-ai-platform/
 │   └── demo_live_replay.py
 │
 ├── .env.example
+├── .gitignore
 ├── docker-compose.yml
 ├── requirements.txt
 └── README.md
@@ -770,7 +1083,7 @@ sports-ai-platform/
 Clone the repository:
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/NBGigi/sports-ai-platform.git
 cd sports-ai-platform
 ```
 
@@ -830,6 +1143,8 @@ If `DATABASE_URL` exists, it is used as the PostgreSQL connection.
 
 Otherwise, the individual local `DB_*` variables are used.
 
+Application credentials must not be committed to Git.
+
 ---
 
 # Database Setup
@@ -864,19 +1179,48 @@ python -m collector.fetch_matches
 
 The collector retrieves historical Premier League and Championship fixtures and stores them in PostgreSQL.
 
+## Current-Season Refresh
+
+To collect only the 2026 season on Windows PowerShell:
+
+```powershell
+$env:COLLECTOR_SEASON = "2026"
+python -m collector.fetch_matches
+```
+
+To restore the default historical collection behavior:
+
+```powershell
+Remove-Item Env:COLLECTOR_SEASON
+```
+
+The scheduled GitHub Actions workflow uses the same environment-based configuration.
+
 ---
 
 # Train Model v1
 
-Run:
+The original trained v1 model is included in the repository.
+
+Retraining is not required to generate upcoming predictions.
+
+For development or training reproduction purposes, the training script is available through:
 
 ```bash
 python -m modeling.final_elo_model
 ```
 
-This trains the final v1 model and creates the local serialized model artifact.
+This trains the v1 model configuration and creates the local serialized model artifact.
 
-Model artifacts are intentionally excluded from Git.
+The original trained v1 model and its metadata are version-controlled to support reproducible inference in local and cloud environments.
+
+The scheduled inference pipeline loads the existing model without retraining it.
+
+Other generated model artifacts remain excluded from Git.
+
+Running the training script may overwrite the local v1 artifact. Preserve the original artifact when conducting new experiments.
+
+Future model experiments should be separated from the frozen operational v1 model.
 
 ---
 
@@ -895,6 +1239,29 @@ fixture_id + model_version
 ```
 
 are preserved rather than overwritten.
+
+---
+
+# Running the Automated Cloud Pipeline
+
+The automated cloud pipeline is available through:
+
+https://github.com/NBGigi/sports-ai-platform/actions
+
+To trigger it manually:
+
+1. Open GitHub Actions.
+2. Select Refresh Football Predictions.
+3. Select Run workflow.
+4. Choose the main branch.
+5. Start the execution.
+6. Inspect the execution logs.
+
+The workflow is configured to execute automatically twice daily.
+
+The local development computer does not need to remain powered on.
+
+Successful and failed executions can be inspected through GitHub Actions.
 
 ---
 
@@ -1026,7 +1393,7 @@ This allows the same dashboard code to run both locally and in the cloud.
 
 # Final Holdout Evaluation
 
-The frozen v1 evaluation can be reproduced with:
+The frozen v1 evaluation script is available through:
 
 ```bash
 python -m modeling.final_holdout_evaluation
@@ -1039,6 +1406,10 @@ The script intentionally checks for exactly:
 ```
 
 This prevents the original v1 holdout evaluation from silently changing as additional 2026 fixtures are later ingested.
+
+Reproducing the original holdout results requires the original 50-fixture evaluation dataset.
+
+The current continuously updated database contains additional completed 2026 fixtures, so the original evaluation should not be rerun against it as though it were the original frozen holdout.
 
 ---
 
@@ -1060,6 +1431,8 @@ No current-match leakage into historical features
 No fake live ML model without historical live training data
 
 No unnecessary distributed infrastructure purely for complexity
+
+No automatic retraining of the frozen v1 model
 ```
 
 Bookmaker data, if added later, will be used only as an independent benchmark after the model has generated its own probabilities.
@@ -1077,13 +1450,14 @@ Collectors collect
 Kafka transports events
 Consumers persist events
 Models calculate probabilities
+GitHub Actions orchestrates batch execution
 FastAPI exposes services
 Streamlit renders the UI
 ```
 
 ### Immutable pre-match baseline
 
-Stored v1 predictions are not recalculated during a live fixture.
+Stored v1 predictions are not recalculated during a live fixture or overwritten during scheduled batch execution.
 
 ### Explicit event durability
 
@@ -1093,13 +1467,45 @@ Kafka offsets are committed only after successful PostgreSQL processing.
 
 Repeated event delivery should not create duplicate live snapshots.
 
+Repeated prediction generation should not create duplicate prediction records.
+
 ### Environment-based configuration
 
 Secrets and deployment-specific values are not hardcoded into the repository.
 
+The collector supports a configurable season through environment variables.
+
 ### Local / cloud portability
 
-The same code supports both local PostgreSQL credentials and cloud `DATABASE_URL` connections.
+The same code supports both local PostgreSQL credentials and cloud DATABASE_URL connections.
+
+### Separation of training and inference
+
+The original trained v1 model is preserved as a version-controlled artifact.
+
+The operational inference pipeline does not require model retraining.
+
+### Batch and streaming separation
+
+Scheduled batch processing maintains historical fixtures and upcoming predictions.
+
+Kafka-based event streaming handles continuously changing live match states in the local environment.
+
+The two workloads have different execution requirements and are intentionally separated.
+
+### Workflow orchestration
+
+GitHub Actions coordinates data ingestion and prediction generation in the correct execution order.
+
+### Concurrency control
+
+The scheduled workflow prevents simultaneous executions within the same workflow concurrency group.
+
+### Operational visibility
+
+GitHub Actions provides execution history, step-level logs, execution duration, and failure status.
+
+Additional automated monitoring and data-quality alerting remain future work.
 
 ---
 
@@ -1125,6 +1531,20 @@ Database structure is stored in:
 database/schema.sql
 ```
 
+The original trained v1 model and metadata are stored in:
+
+```text
+model_artifacts/
+```
+
+The automated execution configuration is stored in:
+
+```text
+.github/workflows/refresh_predictions.yml
+```
+
+The current cloud workflow uses Python 3.13.7 and Ubuntu 24.04.
+
 Application secrets are intentionally excluded from Git.
 
 ---
@@ -1144,11 +1564,14 @@ Potential future versions include:
 - Additional football leagues
 - Cloud-hosted Kafka or managed event streaming
 - Cloud deployment of live ingestion workers
-- Automated orchestration
+- Advanced workflow orchestration and dependency management
+- Automated season rollover
+- Data-quality validation
+- Improved workflow failure handling
 - Monitoring and alerting
 - CI/CD improvements
 - Model version registry
-- Automated scheduled retraining
+- Automated scheduled retraining with versioned model promotion
 - Longer-term production infrastructure
 
 ---
@@ -1183,8 +1606,12 @@ REST API
 Interactive dashboard
     ↓
 Cloud deployment
+    ↓
+Automated batch orchestration
 ```
 
 are connected into one coherent architecture.
 
 The project emphasizes understanding not only **how to train a model**, but how data moves through a complete system before and after model inference.
+
+It also demonstrates how an independently developed data and machine learning system can evolve from a local prototype into an automated cloud-hosted application while preserving reproducibility, temporal correctness, and separation of concerns.
