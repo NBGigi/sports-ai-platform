@@ -3,6 +3,11 @@
 __pycache__/
 .idea/
 data/raw/
-model_artifacts/
+
+model_artifacts/*
+!model_artifacts/football_model_v1.joblib
+!model_artifacts/football_model_v1_metadata.json
+
 package_cache/
 .offline_test_venv/
+sync_cloud_temp.py

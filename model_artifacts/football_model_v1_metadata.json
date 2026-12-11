@@ -1,0 +1,25 @@
+{
+    "model_version": "v1",
+    "model_family": "Multiclass Logistic Regression",
+    "features": [
+        "elo_diff"
+    ],
+    "target": "label_1x2",
+    "base_training_seasons": [
+        2021,
+        2024
+    ],
+    "calibration_method": "sigmoid",
+    "calibration_season": 2025,
+    "holdout_season": 2026,
+    "base_training_rows": 1520,
+    "calibration_rows": 380,
+    "holdout_rows_available": 50,
+    "classes": [
+        "A",
+        "D",
+        "H"
+    ],
+    "model_selection_mean_log_loss": 0.97,
+    "holdout_evaluated": false
+}
